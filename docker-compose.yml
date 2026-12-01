@@ -7,8 +7,46 @@ services:
     restart: unless-stopped
     environment:
       - PYTHONUNBUFFERED=1
+      - OPEN_METEO_URL=http://open-meteo:8080
+      # MET Norway exige identificar la app con un contacto real (email o web)
+      - METNO_USER_AGENT=iagro-forecast-api/1.0 (CAMBIAR-email-de-contacto)
+    depends_on:
+      - open-meteo
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3001/health')"]
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # Guarda cada 6h el pronóstico de cada fuente para los puntos de app/training/points.json.
+  # Es la base para medir el error de cada fuente y entrenar los pesos.
+  archiver:
+    build: .
+    container_name: forecast-archiver
+    command: ["python", "-m", "app.training.archive", "--loop"]
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPEN_METEO_URL=http://open-meteo:8080
+      - METNO_USER_AGENT=iagro-forecast-api/1.0 (CAMBIAR-email-de-contacto)
+      - TRAINING_DB=/app/data/training.db
+      - ARCHIVE_EVERY_HOURS=6
+    volumes:
+      - training-data:/app/data
+    depends_on:
+      - open-meteo
+
+  # Open-Meteo auto-hospedado (AGPL-3.0, datos CC BY 4.0, uso comercial permitido).
+  # Lee los modelos bajo demanda del bucket público de AWS y los cachea en el volumen.
+  open-meteo:
+    image: ghcr.io/open-meteo/open-meteo
+    container_name: open-meteo
+    restart: unless-stopped
+    environment:
+      - REMOTE_DATA_DIRECTORY=https://openmeteo.s3.amazonaws.com/data/
+    volumes:
+      - open-meteo-data:/app/data
+
+volumes:
+  open-meteo-data:
+  training-data:

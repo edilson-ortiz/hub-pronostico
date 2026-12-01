@@ -19,7 +19,8 @@ COPY --from=builder /install /usr/local
 COPY app/ ./app/
 
 # Usuario sin privilegios
-RUN adduser --disabled-password --gecos "" appuser
+RUN adduser --disabled-password --gecos "" appuser \
+    && mkdir -p /app/data && chown appuser /app/data
 USER appuser
 
 EXPOSE 3001

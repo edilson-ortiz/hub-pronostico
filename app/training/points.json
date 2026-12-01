@@ -1,0 +1,11 @@
+[
+  {"id": "santa_cruz", "nombre": "Santa Cruz (Viru Viru)", "lat": -17.645, "lon": -63.135},
+  {"id": "la_paz", "nombre": "La Paz", "lat": -16.5, "lon": -68.15},
+  {"id": "el_alto", "nombre": "El Alto (aeropuerto)", "lat": -16.513, "lon": -68.192},
+  {"id": "cochabamba", "nombre": "Cochabamba", "lat": -17.421, "lon": -66.177},
+  {"id": "sucre", "nombre": "Sucre", "lat": -19.007, "lon": -65.289},
+  {"id": "tarija", "nombre": "Tarija", "lat": -21.556, "lon": -64.701},
+  {"id": "trinidad", "nombre": "Trinidad", "lat": -14.818, "lon": -64.918},
+  {"id": "cobija", "nombre": "Cobija", "lat": -11.04, "lon": -68.783},
+  {"id": "potosi", "nombre": "Potosí", "lat": -19.543, "lon": -65.724}
+]

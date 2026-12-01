@@ -202,12 +202,17 @@ class VentuskyService:
         if not note:
             return {}
         text = note.get_text(strip=True)
-        pattern = r"([0-9]+°[0-9]+'[NS]) / ([0-9]+°[0-9]+'[EW]) / Altitud (\d+) m / (\d{2}:\d{2} \d{2}/\d{2}/\d{4})"
+        # Ventusky usa espacio no separable (\xa0) entre la altitud y "m"; \s lo cubre.
+        # Tras la fecha viene la zona horaria: ", America/La_Paz (UTC-4)"
+        pattern = (
+            r"([0-9]+°[0-9]+'[NS]) / ([0-9]+°[0-9]+'[EW]) / Altitud (\d+)\s*m / "
+            r"(\d{2}:\d{2} \d{2}/\d{2}/\d{4})(?:,\s*([A-Za-z_]+(?:/[A-Za-z_+\-]+)*))?"
+        )
         match = re.search(pattern, text)
         if not match:
             return {}
 
-        lat_str, lon_str, alt, dt_str = match.groups()
+        lat_str, lon_str, alt, dt_str, tz_name = match.groups()
 
         def dms_to_decimal(dms: str) -> float:
             deg, min_dir = dms.split("°")
@@ -222,7 +227,8 @@ class VentuskyService:
             "lat": dms_to_decimal(lat_str),
             "lon": dms_to_decimal(lon_str),
             "altitud_m": int(alt),
-            "fecha_hora": datetime.strptime(dt_str, "%H:%M %d/%m/%Y").isoformat()
+            "fecha_hora": datetime.strptime(dt_str, "%H:%M %d/%m/%Y").isoformat(),
+            "zona_horaria": tz_name,
         }
 
     @staticmethod

@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comparador de pronósticos</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10); --wash: rgba(11,11,11,0.04);
+    --s-ventusky: #2a78d6; --s-ecmwf: #eb6834; --s-gfs: #1baf7a; --s-icon: #eda100; --s-metno: #e87ba4;
+    --s-consenso: #0b0b0b; --accent: #2a78d6;
+    --good: #0ca30c; --warning: #fab219; --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+      --s-ventusky: #3987e5; --s-ecmwf: #d95926; --s-gfs: #199e70; --s-icon: #c98500; --s-metno: #d55181;
+      --s-consenso: #f0efec; --accent: #3987e5;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+    --s-ventusky: #3987e5; --s-ecmwf: #d95926; --s-gfs: #199e70; --s-icon: #c98500; --s-metno: #d55181;
+    --s-consenso: #f0efec; --accent: #3987e5;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+  h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  .sub { color: var(--ink2); margin: 0 0 12px; font-size: 13px; }
+  .muted { color: var(--muted); }
+
+  form.query { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 16px 0 8px; }
+  label.f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink2); }
+  input, select, button {
+    font: inherit; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+  }
+  input { width: 130px; font-variant-numeric: tabular-nums; }
+  button { cursor: pointer; }
+  button.primary { background: var(--ink); color: var(--page); border-color: var(--ink); font-weight: 600; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+  .chip {
+    border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 12px;
+    background: var(--surface); color: var(--ink2); cursor: pointer;
+  }
+  .chip:hover { background: var(--wash); }
+
+  .status { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--ink2); margin-bottom: 16px; }
+  .status b { color: var(--ink); font-weight: 600; }
+  .ok::before { content: "✓ "; color: var(--good); font-weight: 700; }
+  .err::before { content: "✕ "; color: var(--critical); font-weight: 700; }
+  .error-box { border: 1px solid var(--critical); color: var(--ink); border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; display: none; }
+
+  .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
+  .span2 { grid-column: 1 / -1; }
+  main { transition: opacity .15s; }
+  main.loading { opacity: .45; pointer-events: none; }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 12px; }
+  .tab { border: 1px solid var(--border); background: transparent; border-radius: 8px; padding: 5px 10px; font-size: 13px; color: var(--ink2); }
+  .tab[aria-selected="true"] { background: var(--ink); color: var(--page); border-color: var(--ink); }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink2); margin-bottom: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key { width: 16px; height: 2px; border-radius: 1px; display: inline-block; }
+  .key.thick { height: 4px; }
+  .key.box { width: 10px; height: 10px; border-radius: 2px; }
+
+  .chart { position: relative; height: 320px; }
+  .chart.short { height: 240px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td { font-variant-numeric: tabular-nums; }
+  tr.total td { border-top: 1px solid var(--axis); border-bottom: none; font-weight: 600; }
+  .table-scroll { overflow-x: auto; }
+  .src { display: inline-flex; align-items: center; gap: 6px; }
+
+  .weights .row { display: grid; grid-template-columns: 110px 1fr 44px; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
+  .weights .bar { height: 10px; border-radius: 0 4px 4px 0; }
+  .weights .track { background: var(--wash); border-radius: 0 4px 4px 0; }
+  .weights .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink2); }
+
+  .conf { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
+  .conf::before { font-weight: 700; margin-right: 4px; }
+  .conf.alta::before { content: "●"; color: var(--good); }
+  .conf.media::before { content: "●"; color: var(--warning); }
+  .conf.baja::before { content: "●"; color: var(--critical); }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .formula { font-size: 13px; color: var(--ink2); background: var(--wash); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Comparador de pronósticos</h1>
+  <p class="sub">Cada fuente por separado frente al consenso ponderado que entrega <code>/ensemble</code>.</p>
+
+  <form class="query" id="form">
+    <label class="f">Latitud <input id="lat" type="number" step="any" value="-17.783" required></label>
+    <label class="f">Longitud <input id="lon" type="number" step="any" value="-63.182" required></label>
+    <button class="primary" type="submit">Consultar</button>
+    <span class="muted" id="timing"></span>
+  </form>
+  <div class="presets" id="presets"></div>
+
+  <div class="error-box" id="error"></div>
+  <div class="status" id="status"></div>
+
+  <main id="main">
+    <div class="grid">
+      <section class="card span2">
+        <h2>Pronóstico hora a hora por fuente</h2>
+        <p class="sub">Línea gruesa = consenso. Haz clic en una hora para ver cómo se calculó.</p>
+        <div class="tabs" role="tablist" id="varTabs"></div>
+        <div class="legend" id="legendLine"></div>
+        <div class="chart"><canvas id="lineChart" aria-label="Serie horaria por fuente"></canvas></div>
+      </section>
+
+      <section class="card">
+        <h2>Cómo se promedió esta hora</h2>
+        <p class="sub" id="explainTitle">—</p>
+        <div class="formula" id="formula">consenso = Σ (valor × peso) / Σ pesos de las fuentes con dato</div>
+        <div class="table-scroll"><table id="explainTable"></table></div>
+        <p class="note" id="explainNote"></p>
+      </section>
+
+      <section class="card">
+        <h2>Pesos configurados</h2>
+        <p class="sub">Se renormalizan hora a hora entre las fuentes que tienen dato.</p>
+        <div class="weights" id="weights"></div>
+        <h2 style="margin-top:18px">Diferencia media vs consenso</h2>
+        <p class="sub" id="biasSub">Promedio de (fuente − consenso) en todas las horas.</p>
+        <div class="chart short"><canvas id="biasChart" aria-label="Sesgo de cada fuente frente al consenso"></canvas></div>
+      </section>
+
+      <section class="card span2">
+        <h2>Lluvia diaria por fuente</h2>
+        <p class="sub">Total del día (mm). El consenso es el promedio ponderado; el rango min–máx es lo que se envía como <code>sr_rango</code>.</p>
+        <div class="legend" id="legendBar"></div>
+        <div class="chart"><canvas id="rainChart" aria-label="Lluvia diaria por fuente"></canvas></div>
+      </section>
+
+      <section class="card span2">
+        <h2>Resumen diario</h2>
+        <div class="tabs" role="tablist" id="dailyTabs"></div>
+        <div class="table-scroll"><table id="dailyTable"></table></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+const SOURCES = [
+  { id: "ventusky", name: "Ventusky" },
+  { id: "ecmwf", name: "ECMWF (≈ Windy)" },
+  { id: "gfs", name: "GFS" },
+  { id: "icon", name: "ICON" },
+  { id: "metno", name: "MET Norway" },
+];
+const VARS = {
+  td:  { label: "Temperatura", unit: "°C" },
+  sr:  { label: "Lluvia / hora", unit: "mm" },
+  rp:  { label: "Prob. lluvia", unit: "%" },
+  vsd: { label: "Viento", unit: "km/h" },
+  vg:  { label: "Ráfaga", unit: "km/h" },
+};
+const DAILY_VARS = {
+  sr: { label: "Lluvia (mm)" }, td_max: { label: "T. máx (°C)" }, td_min: { label: "T. mín (°C)" },
+  rp: { label: "Prob. máx (%)" }, vg: { label: "Ráfaga máx (km/h)" },
+};
+const PRESETS = [
+  ["Santa Cruz", -17.783, -63.182], ["La Paz", -16.5, -68.15], ["El Alto", -16.51, -68.19],
+  ["Cochabamba", -17.39, -66.16], ["Sucre", -19.04, -65.26], ["Tarija", -21.53, -64.73],
+  ["Trinidad", -14.83, -64.9], ["Cobija", -11.03, -68.77], ["Potosí", -19.58, -65.75],
+];
+const DAYS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+
+const state = { data: null, varKey: "td", sel: 0, dailyVar: "sr" };
+const charts = {};
+const $ = (id) => document.getElementById(id);
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const color = (id) => css(`--s-${id}`);
+const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? "—" : Number(v).toFixed(d).replace(/\.0$/, "");
+
+function el(tag, attrs = {}, ...children) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k === "style") n.style.cssText = v; else n.setAttribute(k, v);
+  }
+  for (const c of children) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return n;
+}
+function srcLabel(id, kind = "line") {
+  const s = SOURCES.find((x) => x.id === id);
+  const key = el("span", { class: `key ${kind === "box" ? "box" : ""} ${id === "consenso" ? "thick" : ""}`, style: `background:${color(id)}` });
+  return el("span", { class: "src" }, key, id === "consenso" ? "Consenso" : (s ? s.name : id));
+}
+function presentSources() {
+  return SOURCES.filter((s) => state.data && state.data.fuentes[s.id]);
+}
+function hourLabel(iso) {
+  const d = new Date(iso);
+  return `${DAYS[d.getDay()]} ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${iso.slice(11, 16)}`;
+}
+
+// ---------- Controles ----------
+for (const [name, lat, lon] of PRESETS) {
+  const b = el("button", { type: "button", class: "chip" }, name);
+  b.onclick = () => { $("lat").value = lat; $("lon").value = lon; load(); };
+  $("presets").append(b);
+}
+function buildTabs(container, items, current, onPick) {
+  container.replaceChildren();
+  for (const [key, def] of Object.entries(items)) {
+    const t = el("button", { type: "button", class: "tab", role: "tab", "aria-selected": String(key === current) }, def.label);
+    t.onclick = () => onPick(key);
+    container.append(t);
+  }
+}
+$("form").onsubmit = (e) => { e.preventDefault(); load(); };
+
+// ---------- Carga ----------
+async function load() {
+  const lat = $("lat").value, lon = $("lon").value;
+  $("main").classList.add("loading");
+  $("error").style.display = "none";
+  const t0 = performance.now();
+  try {
+    const r = await fetch(`/ensemble/comparar?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.detail ? JSON.stringify(body.detail) : r.statusText);
+    state.data = body;
+    state.sel = 0;
+    $("timing").textContent = `${Math.round(performance.now() - t0)} ms`;
+    try { history.replaceState(null, "", `?lat=${lat}&lon=${lon}`); } catch (_) {}
+    renderAll();
+  } catch (err) {
+    $("error").textContent = `No se pudo consultar: ${err.message}`;
+    $("error").style.display = "block";
+  } finally {
+    $("main").classList.remove("loading");
+  }
+}
+
+// ---------- Render ----------
+function renderAll() {
+  if (!state.data) return;
+  Chart.defaults.font.family = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+  Chart.defaults.color = css("--muted");
+  renderStatus();
+  buildTabs($("varTabs"), VARS, state.varKey, (k) => { state.varKey = k; renderAll(); });
+  const pickDaily = (k) => { state.dailyVar = k; renderDaily(); buildTabs($("dailyTabs"), DAILY_VARS, k, pickDaily); };
+  buildTabs($("dailyTabs"), DAILY_VARS, state.dailyVar, pickDaily);
+  renderLine();
+  renderExplain();
+  renderWeights();
+  renderBias();
+  renderRain();
+  renderDaily();
+}
+
+function renderStatus() {
+  const d = state.data, loc = d.location, st = $("status");
+  st.replaceChildren();
+  st.append(el("span", {}, "Ubicación ", el("b", {}, `${loc.lat}, ${loc.lon}`)));
+  if (loc.altitud_m != null) st.append(el("span", {}, "Altitud ", el("b", {}, `${loc.altitud_m} m`)));
+  st.append(el("span", {}, "Zona ", el("b", {}, loc.zona_horaria)));
+  for (const [name, info] of Object.entries(d.fuentes_info.proveedores)) {
+    st.append(el("span", { class: info.ok ? "ok" : "err" }, info.ok ? `${name} (${info.modelos.join(", ")})` : `${name}: ${info.error}`));
+  }
+}
+
+function baseOptions(unit) {
+  const grid = css("--grid");
+  return {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: css("--surface"), titleColor: css("--ink"), bodyColor: css("--ink"),
+        borderColor: css("--border"), borderWidth: 1, padding: 10, boxWidth: 14, boxHeight: 2,
+        callbacks: {
+          label: (c) => ` ${fmt(c.parsed.y ?? c.parsed.x)} ${unit}  ${c.dataset.label}`,
+        },
+      },
+    },
+    scales: {
+      x: { grid: { color: grid, drawTicks: false }, border: { color: css("--axis") }, ticks: { color: css("--muted") } },
+      y: { grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: css("--muted"), padding: 6 } },
+    },
+  };
+}
+
+// Línea vertical en la hora seleccionada
+const selectedHourPlugin = {
+  id: "selectedHour",
+  afterDatasetsDraw(chart) {
+    const x = chart.scales.x.getPixelForValue(state.sel);
+    const { top, bottom } = chart.chartArea;
+    const ctx = chart.ctx;
+    ctx.save(); ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.restore();
+  },
+};
+
+function renderLine() {
+  const d = state.data, v = state.varKey, unit = VARS[v].unit;
+  const datasets = presentSources().map((s) => ({
+    label: s.name, data: d.fuentes[s.id][v], borderColor: color(s.id), backgroundColor: color(s.id),
+    borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25, spanGaps: false,
+  }));
+  datasets.push({
+    label: "Consenso", data: d.consenso[v], borderColor: color("consenso"), backgroundColor: color("consenso"),
+    borderWidth: 3.5, pointRadius: 0, pointHoverRadius: 5, tension: 0.25, order: -1,
+  });
+
+  const legend = $("legendLine"); legend.replaceChildren();
+  presentSources().forEach((s) => legend.append(srcLabel(s.id)));
+  legend.append(srcLabel("consenso"));
+
+  const opts = baseOptions(unit);
+  opts.scales.x.ticks = {
+    color: css("--muted"), autoSkip: false, maxRotation: 0,
+    callback(value) {
+      const iso = d.horas[value], h = iso.slice(11, 13);
+      const narrow = this.chart.width < 700;
+      if (h === "00") return narrow ? iso.slice(8, 10) : `${DAYS[new Date(iso).getDay()]} ${iso.slice(8, 10)}`;
+      return h === "12" && !narrow ? "12h" : "";
+    },
+  };
+  opts.scales.x.grid.color = (ctx) => (d.horas[ctx.index] || "").slice(11, 13) === "00" ? css("--grid") : "transparent";
+  opts.scales.y.title = { display: true, text: unit, color: css("--muted") };
+  if (v === "rp") { opts.scales.y.min = 0; opts.scales.y.max = 100; }
+  if (v === "sr" || v === "vsd" || v === "vg") opts.scales.y.beginAtZero = true;
+  opts.plugins.tooltip.callbacks.title = (items) => hourLabel(d.horas[items[0].dataIndex]);
+  opts.onClick = (_, __, chart) => {
+    const pos = Chart.helpers.getRelativePosition(_, chart);
+    const idx = Math.round(chart.scales.x.getValueForPixel(pos.x));
+    if (idx >= 0 && idx < d.horas.length) { state.sel = idx; chart.draw(); renderExplain(); }
+  };
+
+  charts.line?.destroy();
+  charts.line = new Chart($("lineChart"), { type: "line", data: { labels: d.horas, datasets }, options: opts, plugins: [selectedHourPlugin] });
+}
+
+function renderExplain() {
+  const d = state.data, v = state.varKey, i = state.sel, unit = VARS[v].unit;
+  const pesos = d.fuentes_info.pesos;
+  $("explainTitle").textContent = `${VARS[v].label} · ${hourLabel(d.horas[i])}`;
+
+  const rows = presentSources()
+    .map((s) => ({ s, val: d.fuentes[s.id][v][i], w: pesos[s.id] || 0 }))
+    .filter((r) => r.val !== null && r.w > 0);
+  const missing = presentSources().filter((s) => d.fuentes[s.id][v][i] === null).map((s) => s.name);
+  const wsum = rows.reduce((a, r) => a + r.w, 0);
+  const total = rows.reduce((a, r) => a + r.val * r.w / wsum, 0);
+
+  const t = $("explainTable"); t.replaceChildren();
+  t.append(el("tr", {}, el("th", {}, "Fuente"), el("th", {}, "Valor"), el("th", {}, "Peso"), el("th", {}, "Peso real"), el("th", {}, "Aporte")));
+  for (const r of rows) {
+    t.append(el("tr", {},
+      el("td", {}, srcLabel(r.s.id)),
+      el("td", {}, `${fmt(r.val)} ${unit}`),
+      el("td", {}, fmt(r.w, 2)),
+      el("td", {}, `${fmt(100 * r.w / wsum, 0)}%`),
+      el("td", {}, fmt(r.val * r.w / wsum, 2)),
+    ));
+  }
+  const conf = d.consenso.confianza[i];
+  t.append(el("tr", { class: "total" },
+    el("td", {}, "Consenso"),
+    el("td", {}, `${fmt(d.consenso[v][i])} ${unit}`),
+    el("td", {}, fmt(wsum, 2)), el("td", {}, "100%"),
+    el("td", {}, fmt(total, 2)),
+  ));
+
+  const notes = [];
+  if (missing.length) notes.push(`Sin dato a esta hora: ${missing.join(", ")} (su peso se reparte entre las demás).`);
+  if (v === "rp") notes.push("Si ninguna fuente trae probabilidad, el consenso usa el % de fuentes (ponderado) que pronostican lluvia.");
+  if (v === "sr") notes.push("Ventusky (días siguientes) y MET Norway (pasos de 6h) se reparten de forma uniforme dentro de su bloque.");
+  notes.push("Las diferencias de ±0.1 se deben al redondeo de cada valor.");
+  $("explainNote").replaceChildren(
+    el("span", {}, "Confianza de esta hora: "), el("span", { class: `conf ${conf}` }, conf), el("br"), notes.join(" "),
+  );
+}
+
+function renderWeights() {
+  const pesos = state.data.fuentes_info.pesos;
+  const total = Object.values(pesos).reduce((a, b) => a + b, 0);
+  const box = $("weights"); box.replaceChildren();
+  for (const s of SOURCES) {
+    const w = pesos[s.id];
+    if (w === undefined) continue;
+    const pct = 100 * w / total;
+    box.append(el("div", { class: "row" },
+      el("span", {}, srcLabel(s.id, "box")),
+      el("div", { class: "track" }, el("div", { class: "bar", style: `width:${pct}%;background:${color(s.id)}` })),
+      el("span", { class: "val" }, `${fmt(pct, 0)}%`),
+    ));
+  }
+}
+
+function renderBias() {
+  const d = state.data, v = state.varKey, unit = VARS[v].unit;
+  $("biasSub").textContent = `${VARS[v].label}: promedio de (fuente − consenso) en las horas con dato, en ${unit}. Positivo = la fuente pronostica más.`;
+  const srcs = presentSources();
+  const values = srcs.map((s) => {
+    const a = d.fuentes[s.id][v], c = d.consenso[v];
+    let sum = 0, n = 0;
+    a.forEach((x, i) => { if (x !== null && c[i] !== null) { sum += x - c[i]; n++; } });
+    return n ? sum / n : null;
+  });
+  const opts = baseOptions(unit);
+  opts.indexAxis = "y";
+  opts.interaction = { mode: "nearest", intersect: true, axis: "y" };
+  opts.plugins.tooltip.callbacks.label = (c) => ` ${c.parsed.x > 0 ? "+" : ""}${fmt(c.parsed.x, 2)} ${unit}`;
+  opts.scales.x.grid.color = (ctx) => ctx.tick.value === 0 ? css("--axis") : css("--grid");
+  opts.scales.y.grid.display = false;
+  charts.bias?.destroy();
+  charts.bias = new Chart($("biasChart"), {
+    type: "bar",
+    data: {
+      labels: srcs.map((s) => s.name),
+      datasets: [{ data: values, backgroundColor: srcs.map((s) => color(s.id)), borderRadius: 4, borderSkipped: false, maxBarThickness: 18 }],
+    },
+    options: opts,
+    plugins: [{
+      id: "tipLabels",
+      afterDatasetsDraw(chart) {
+        const ctx = chart.ctx, meta = chart.getDatasetMeta(0);
+        ctx.save(); ctx.fillStyle = css("--ink2"); ctx.font = "12px system-ui, sans-serif"; ctx.textBaseline = "middle";
+        meta.data.forEach((bar, i) => {
+          const val = values[i]; if (val === null) return;
+          ctx.textAlign = val >= 0 ? "left" : "right";
+          ctx.fillText(`${val > 0 ? "+" : ""}${val.toFixed(1)}`, bar.x + (val >= 0 ? 6 : -6), bar.y);
+        });
+        ctx.restore();
+      },
+    }],
+  });
+}
+
+function dailyBy(id) {
+  const m = {};
+  for (const r of state.data.diario[id] || []) m[r.fecha] = r;
+  return m;
+}
+
+function renderRain() {
+  const d = state.data;
+  const fechas = d.diario.consenso.map((r) => r.fecha);
+  const ids = [...presentSources().map((s) => s.id), "consenso"];
+  const datasets = ids.map((id) => {
+    const m = dailyBy(id);
+    return {
+      label: id === "consenso" ? "Consenso" : SOURCES.find((s) => s.id === id).name,
+      data: fechas.map((f) => m[f] ? m[f].sr : null),
+      backgroundColor: color(id), borderRadius: { topLeft: 4, topRight: 4 }, borderSkipped: "start",
+      maxBarThickness: 14, categoryPercentage: 0.8, barPercentage: 0.9,
+    };
+  });
+  const legend = $("legendBar"); legend.replaceChildren();
+  ids.forEach((id) => legend.append(srcLabel(id, "box")));
+
+  const opts = baseOptions("mm");
+  opts.scales.y.beginAtZero = true;
+  opts.scales.y.title = { display: true, text: "mm", color: css("--muted") };
+  opts.scales.x.grid.display = false;
+  opts.plugins.tooltip.callbacks.title = (items) => {
+    const r = d.diario.consenso[items[0].dataIndex];
+    return `${r.fecha} · rango ${r.sr_rango ? r.sr_rango.join("–") : "—"} mm · confianza ${r.confianza}`;
+  };
+  charts.rain?.destroy();
+  charts.rain = new Chart($("rainChart"), {
+    type: "bar",
+    data: { labels: fechas.map((f) => { const [dd, mm, yy] = f.split("/"); return `${DAYS[new Date(+yy, mm - 1, +dd).getDay()]} ${dd}/${mm}`; }), datasets },
+    options: opts,
+  });
+}
+
+function renderDaily() {
+  const d = state.data, key = state.dailyVar;
+  const srcs = presentSources();
+  const maps = Object.fromEntries([...srcs.map((s) => s.id), "consenso"].map((id) => [id, dailyBy(id)]));
+  const t = $("dailyTable"); t.replaceChildren();
+  const head = el("tr", {}, el("th", {}, "Día"));
+  srcs.forEach((s) => head.append(el("th", {}, srcLabel(s.id))));
+  head.append(el("th", {}, srcLabel("consenso")));
+  if (key === "sr") head.append(el("th", {}, "Rango"));
+  head.append(el("th", {}, "Confianza"));
+  t.append(head);
+  for (const row of d.diario.consenso) {
+    const [dd, mm, yy] = row.fecha.split("/");
+    const tr = el("tr", {}, el("td", {}, `${DAYS[new Date(+yy, mm - 1, +dd).getDay()]} ${dd}/${mm}${row.horas < 24 ? ` (${row.horas}h)` : ""}`));
+    srcs.forEach((s) => {
+      const r = maps[s.id][row.fecha];
+      tr.append(el("td", {}, r ? fmt(r[key]) + (r.horas < row.horas ? "*" : "") : "—"));
+    });
+    tr.append(el("td", { style: "font-weight:600" }, fmt(row[key])));
+    if (key === "sr") tr.append(el("td", {}, row.sr_rango ? `${fmt(row.sr_rango[0])}–${fmt(row.sr_rango[1])}` : "—"));
+    tr.append(el("td", {}, el("span", { class: `conf ${row.confianza}` }, row.confianza)));
+    t.append(tr);
+  }
+  const foot = el("tr", {}, el("td", { colspan: String(srcs.length + 4), class: "muted", style: "text-align:left;border:none;font-size:12px" },
+    "* la fuente no cubre el día completo (fin de su horizonte)."));
+  t.append(foot);
+}
+
+// Re-render al cambiar el tema del sistema
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderAll); } catch (_) {}
+
+// Coordenadas desde la URL (?lat=..&lon=..)
+const qs = new URLSearchParams(location.search);
+if (qs.get("lat") && qs.get("lon")) { $("lat").value = qs.get("lat"); $("lon").value = qs.get("lon"); }
+load();
+</script>
+</body>
+</html>
